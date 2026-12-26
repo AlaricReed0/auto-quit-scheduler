@@ -9,6 +9,7 @@ import UserNotifications
 public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     @Published public var runningApps: [NSRunningApplication: Date] = [:]
     @Published public var lastFrontmostApp: NSRunningApplication?
+    @Published public var menuBarCountdownText: String?
 
     @AppStorage("hoursUntilClose") public var hoursUntilClose: Int = AppDefaults.hoursUntilClose
     @AppStorage("forceQuit") public var forceQuit: Bool = false
@@ -303,6 +304,13 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
         evaluateCountdowns(at: now)
         evaluateSchedules(at: now)
         evaluateIdleApps(at: now)
+
+        if let nearest = countdowns.values.min(by: { $0.targetDate < $1.targetDate }) {
+            let rem = max(0, Int(nearest.targetDate.timeIntervalSince(now)))
+            menuBarCountdownText = IdleTime.short(rem)
+        } else {
+            menuBarCountdownText = nil
+        }
     }
 
     private func isBlockedApp(_ app: NSRunningApplication) -> Bool {
