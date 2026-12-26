@@ -7,11 +7,11 @@ class SettingsWindowController: NSWindowController, NSWindowDelegate {
     static var current: SettingsWindowController?
 
     convenience init(rootView: SettingsView) {
-        let cap = (NSScreen.main?.frame.height ?? 800) * 2 / 3
+        let cap = (NSScreen.main?.frame.height ?? 800) * 0.78
         let ideal = NSHostingController(
-            rootView: rootView.frame(width: 480).fixedSize(horizontal: false, vertical: true)
-        ).sizeThatFits(in: CGSize(width: 480, height: CGFloat.greatestFiniteMagnitude)).height
-        let hostingController = NSHostingController(rootView: rootView.frame(width: 480, height: min(ideal, cap)))
+            rootView: rootView.frame(width: 500).fixedSize(horizontal: false, vertical: true)
+        ).sizeThatFits(in: CGSize(width: 500, height: CGFloat.greatestFiniteMagnitude)).height + 36
+        let hostingController = NSHostingController(rootView: rootView.frame(width: 500, height: min(ideal, cap)))
         let window = NSWindow(contentViewController: hostingController)
         window.title = "设置"
         self.init(window: window)
@@ -19,9 +19,9 @@ class SettingsWindowController: NSWindowController, NSWindowDelegate {
         SettingsWindowController.current = self
     }
 
-    static func show() {
+    static func show(manager: RunningAppsManager) {
         NSApp.setActivationPolicy(.regular)
-        let controller = current ?? SettingsWindowController(rootView: SettingsView())
+        let controller = current ?? SettingsWindowController(rootView: SettingsView(manager: manager))
         controller.showWindow(nil)
         controller.window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -37,10 +37,13 @@ class SettingsWindowController: NSWindowController, NSWindowDelegate {
 }
 
 struct SettingsView: View {
+    @ObservedObject var manager: RunningAppsManager
     @AppStorage("hoursUntilClose") private var hoursUntilClose = AppDefaults.hoursUntilClose
     @AppStorage("forceQuit") private var forceQuit = false
     @AppStorage("skipBusyApps") private var skipBusyApps = true
     @AppStorage("warnBeforeQuit") private var warnBeforeQuit = true
+    @AppStorage("showMenuBarApps") private var showMenuBarApps = true
+    @State private var testNotificationStatus: String?
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -56,6 +59,7 @@ struct SettingsView: View {
             Form {
                 Section("常规") {
                     LaunchAtLoginToggle()
+                    Toggle("显示第三方菜单栏应用（默认已排除，需手动开启或设倒计时）", isOn: $showMenuBarApps)
                 }
 
                 Section {
@@ -65,11 +69,26 @@ struct SettingsView: View {
                     Text("全局闲置阈值")
                 } footer: {
                     Text("可在菜单栏列表中为单个应用单独覆盖闲置时长，或启动快速倒计时。")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 Section {
                     Toggle("忙碌时不退出（播放音视频、下载、防休眠中）", isOn: $skipBusyApps)
                     Toggle("退出前 60 秒发送交互通知（支持推迟 10 分钟 / 取消）", isOn: $warnBeforeQuit)
+                    HStack {
+                        Button("发送测试通知 / 检查权限") {
+                            manager.sendTestNotification { msg in
+                                testNotificationStatus = msg
+                            }
+                        }
+                        if let status = testNotificationStatus {
+                            Spacer()
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                        }
+                    }
                 } header: {
                     Text("保护与提醒")
                 }
@@ -82,6 +101,7 @@ struct SettingsView: View {
                     Text(forceQuit
                         ? "已开启强制退出：将直接结束进程并丢弃未保存内容，请谨慎使用。"
                         : "默认优雅退出：等同于 Command + Q，若有未保存文档会由应用弹窗询问。")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .formStyle(.grouped)
@@ -111,11 +131,11 @@ struct SettingsView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(14)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 20)
-        .padding(.top, 20)
-        .padding(.bottom, 6)
+        .padding(.top, 16)
+        .padding(.bottom, 4)
     }
 }
 

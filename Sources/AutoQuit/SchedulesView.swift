@@ -49,8 +49,13 @@ struct SchedulesTabView: View {
                 Button {
                     isCreatingNew = true
                 } label: {
-                    Label("新建规则", systemImage: "plus.circle.fill")
-                        .font(.callout)
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus.circle.fill")
+                        Text("新建规则")
+                    }
+                    .font(.callout)
+                    .fontWeight(.medium)
+                    .foregroundStyle(.white)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
@@ -84,6 +89,9 @@ struct SchedulesTabView: View {
                                     updated.isEnabled = enabled
                                     manager.updateSchedule(updated)
                                 },
+                                onSkipToday: {
+                                    manager.skipScheduleToday(id: rule.id)
+                                },
                                 onEdit: {
                                     editingRule = rule
                                 },
@@ -105,8 +113,13 @@ struct SchedulesTabView: View {
 private struct ScheduleRuleRow: View {
     let rule: ScheduleRule
     let onToggle: (Bool) -> Void
+    let onSkipToday: () -> Void
     let onEdit: () -> Void
     let onDelete: () -> Void
+
+    private var isHandledToday: Bool {
+        rule.lastHandledDayKey == ScheduleEngine.dayKey(for: Date())
+    }
 
     private var nextTriggerText: String {
         guard rule.isEnabled else { return "已暂停" }
@@ -155,6 +168,16 @@ private struct ScheduleRuleRow: View {
             }
 
             Spacer()
+
+            if rule.isEnabled && !isHandledToday {
+                Button(action: onSkipToday) {
+                    Text("跳过今天")
+                        .font(.caption2)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
+                .help("今天不再触发此规则，明天自动恢复")
+            }
 
             Button(action: onEdit) {
                 Image(systemName: "pencil")

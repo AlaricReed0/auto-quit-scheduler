@@ -34,6 +34,7 @@ struct AutoQuitTestRunner {
         testScheduleDailyAndDedup()
         testScheduleWeekdays()
         testScheduleSnooze()
+        testSkipScheduleToday()
 
         print("AutoQuitTestRunner: \(passed) passed, \(failed) failed")
         if failed > 0 {
@@ -254,5 +255,24 @@ struct AutoQuitTestRunner {
                    .warn(dayKey: "2026-12-26"), "warns 45s before snooze target")
         checkEqual(ScheduleEngine.evaluate(rule: rule, at: snoozeTarget, warnBeforeQuit: true, calendar: cal),
                    .execute(dayKey: "2026-12-26"), "executes at snooze target")
+    }
+
+    static func testSkipScheduleToday() {
+        let manager = RunningAppsManager()
+        let nowComps = Calendar.current.dateComponents([.hour, .minute], from: Date())
+        let rule = ScheduleRule(
+            name: "SkipTest",
+            targetApps: [TargetAppRef(toggleKey: "com.example.App", displayName: "App")],
+            hour: nowComps.hour ?? 23,
+            minute: nowComps.minute ?? 0,
+            repeatMode: .daily,
+            isEnabled: true
+        )
+        manager.schedules = [rule]
+        manager.skipScheduleToday(id: rule.id)
+        let skipped = manager.schedules.first!
+        checkEqual(skipped.lastHandledDayKey, ScheduleEngine.dayKey(for: Date()), "skipScheduleToday marks today handled")
+        checkEqual(ScheduleEngine.evaluate(rule: skipped, at: Date(), warnBeforeQuit: true), .none, "skipped rule does not fire today")
+        manager.schedules = []
     }
 }

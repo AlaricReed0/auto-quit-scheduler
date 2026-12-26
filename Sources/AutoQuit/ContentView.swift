@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var quickTargetKey: String = ""
     @State private var customMinutesText: String = "45"
     @State private var showCustomMinutes: Bool = false
+    @State private var showExcludedApps: Bool = false
+    @State private var confirmCloseAll: Bool = false
 
     enum PopoverTab: String, CaseIterable, Identifiable {
         case apps = "运行中"
@@ -20,19 +22,55 @@ struct ContentView: View {
         self.manager = manager
     }
 
-    private var sortedApps: [NSRunningApplication] {
-        manager.runningApps.keys.sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    private func remainingSeconds(for app: NSRunningApplication, at now: Date) -> TimeInterval {
+        if let cd = manager.countdowns[app.toggleKey] {
+            return cd.remainingSeconds(at: now)
+        }
+        let lastActive = manager.runningApps[app] ?? now
+        return TimeInterval(manager.effectiveHours(for: app) * 3600) - now.timeIntervalSince(lastActive)
+    }
+
+    private func monitoredApps(at now: Date) -> [NSRunningApplication] {
+        manager.runningApps.keys
+            .filter { manager.countdowns[$0.toggleKey] != nil || manager.willAutoQuit($0) }
+            .sorted {
+                let r1 = remainingSeconds(for: $0, at: now)
+                let r2 = remainingSeconds(for: $1, at: now)
+                if abs(r1 - r2) > 5 {
+                    return r1 < r2
+                }
+                return ($0.localizedName ?? "") < ($1.localizedName ?? "")
+            }
+    }
+
+    private var excludedApps: [NSRunningApplication] {
+        manager.runningApps.keys
+            .filter { manager.countdowns[$0.toggleKey] == nil && !manager.willAutoQuit($0) }
+            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    }
+
+    private var pickerApps: [NSRunningApplication] {
+        monitoredApps(at: Date()) + excludedApps
     }
 
     private var quickTargetApp: NSRunningApplication? {
+        let all = pickerApps
         if !quickTargetKey.isEmpty,
-           let matched = sortedApps.first(where: { $0.toggleKey == quickTargetKey }) {
+           let matched = all.first(where: { $0.toggleKey == quickTargetKey }) {
             return matched
+        }
+        if let front = manager.lastFrontmostApp,
+           manager.runningApps[front] != nil,
+           manager.willAutoQuit(front) {
+            return front
+        }
+        if let firstMonitored = monitoredApps(at: Date()).first {
+            return firstMonitored
         }
         if let front = manager.lastFrontmostApp, manager.runningApps[front] != nil {
             return front
         }
-        return sortedApps.first
+        return all.first
     }
 
     var body: some View {
@@ -64,11 +102,12 @@ struct ContentView: View {
             Divider()
             footer
         }
-        .frame(width: 420)
+        .frame(width: 430)
     }
 
     private var quickCountdownBar: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let options = pickerApps
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
                 Image(systemName: "timer")
                     .foregroundStyle(Color.accentColor)
@@ -77,7 +116,7 @@ struct ContentView: View {
                     .fontWeight(.medium)
                     .foregroundStyle(.secondary)
 
-                if sortedApps.isEmpty {
+                if options.isEmpty {
                     Text("无运行中的应用")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -86,8 +125,9 @@ struct ContentView: View {
                         get: { quickTargetApp?.toggleKey ?? "" },
                         set: { quickTargetKey = $0 }
                     )) {
-                        ForEach(sortedApps, id: \.toggleKey) { app in
-                            Text(app.localizedName ?? "未知应用").tag(app.toggleKey)
+                        ForEach(options, id: \.toggleKey) { app in
+                            let suffix = manager.willAutoQuit(app) ? "" : "（已排除）"
+                            Text("\(app.localizedName ?? "未知应用")\(suffix)").tag(app.toggleKey)
                         }
                     }
                     .labelsHidden()
@@ -157,26 +197,73 @@ struct ContentView: View {
 
     private var appList: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let apps = sortedApps
+            let monitored = monitoredApps(at: context.date)
+            let excluded = excludedApps
+            let visibleRowCount = monitored.count + (excluded.isEmpty ? 0 : 1 + (showExcludedApps ? excluded.count : 0))
+
             let list = VStack(spacing: 2) {
-                ForEach(apps, id: \.self) { app in
-                    AppRow(
-                        app: app,
-                        lastActive: manager.runningApps[app] ?? context.date,
-                        now: context.date,
-                        manager: manager
-                    )
-                    .transition(.move(edge: .top).combined(with: .opacity))
+                if monitored.isEmpty {
+                    Text("当前没有处于监控中的应用（均已排除）")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 10)
+                } else {
+                    ForEach(monitored, id: \.self) { app in
+                        AppRow(
+                            app: app,
+                            lastActive: manager.runningApps[app] ?? context.date,
+                            now: context.date,
+                            manager: manager
+                        )
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+
+                if !excluded.isEmpty {
+                    Divider()
+                        .padding(.vertical, 4)
+
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
+                            showExcludedApps.toggle()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: showExcludedApps ? "chevron.down" : "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text("已排除 (\(excluded.count))")
+                                .font(.caption)
+                                .fontWeight(.medium)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    if showExcludedApps {
+                        ForEach(excluded, id: \.self) { app in
+                            AppRow(
+                                app: app,
+                                lastActive: manager.runningApps[app] ?? context.date,
+                                now: context.date,
+                                manager: manager
+                            )
+                        }
+                    }
                 }
             }
             .padding(8)
             .animation(
                 reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.85),
-                value: apps.map(\.processIdentifier)
+                value: monitored.map(\.processIdentifier)
             )
 
             let maxHeight = (NSScreen.main?.frame.height ?? 800) * 0.55
-            let contentHeight = CGFloat(apps.count) * 42 + 16
+            let contentHeight = CGFloat(max(visibleRowCount, 1)) * 42 + 24
             if contentHeight > maxHeight {
                 ScrollView { list }.frame(height: maxHeight)
             } else {
@@ -186,13 +273,39 @@ struct ContentView: View {
     }
 
     private var footer: some View {
-        VStack(spacing: 2) {
-            MenuCommandButton(title: "关闭所有已勾选应用", systemImage: "xmark.circle") {
-                closeSelected(force: false)
+        let monitoredCount = manager.runningApps.keys.filter { manager.willAutoQuit($0) }.count
+        return VStack(spacing: 4) {
+            if confirmCloseAll {
+                HStack(spacing: 8) {
+                    Text("确认优雅退出 \(monitoredCount) 个监控中的应用？")
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                    Spacer()
+                    Button("确认") {
+                        closeSelected(force: false)
+                        confirmCloseAll = false
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .controlSize(.small)
+                    Button("取消") {
+                        confirmCloseAll = false
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.red.opacity(0.08)))
+            } else {
+                MenuCommandButton(title: "关闭所有监控中的应用 (\(monitoredCount))", systemImage: "xmark.circle") {
+                    confirmCloseAll = true
+                }
+                .disabled(monitoredCount == 0)
             }
-            .disabled(!hasSelection)
+
             MenuCommandButton(title: "设置", systemImage: "gearshape") {
-                SettingsWindowController.show()
+                SettingsWindowController.show(manager: manager)
             }
             MenuCommandButton(title: "退出 AutoQuit Scheduler", systemImage: "power") {
                 NSApplication.shared.terminate(nil)
@@ -201,12 +314,9 @@ struct ContentView: View {
         .padding(8)
     }
 
-    private var hasSelection: Bool {
-        manager.runningApps.keys.contains { manager.willAutoQuit($0) }
-    }
-
     private func closeSelected(force: Bool) {
         for app in Array(manager.runningApps.keys) where manager.willAutoQuit(app) {
+            manager.cancelCountdown(forKey: app.toggleKey)
             _ = force ? app.forceTerminate() : app.terminate()
         }
     }
@@ -325,6 +435,7 @@ struct AppRow: View {
 
     private var willQuit: Bool { manager.willAutoQuit(app) }
     private var activeCountdown: CountdownRule? { manager.countdowns[app.toggleKey] }
+    private var isMenuBarAccessory: Bool { app.activationPolicy == .accessory }
 
     private var idleSecondsLeft: Int {
         max(0, manager.effectiveHours(for: app) * 3600 - Int(now.timeIntervalSince(lastActive)))
@@ -380,11 +491,21 @@ struct AppRow: View {
                     .opacity(willQuit || activeCountdown != nil ? 1 : 0.5)
             }
 
-            Text(displayName)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundStyle(willQuit || activeCountdown != nil ? .primary : .secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 4) {
+                Text(displayName)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundStyle(willQuit || activeCountdown != nil ? .primary : .secondary)
+                if isMenuBarAccessory {
+                    Text("菜单栏")
+                        .font(.system(size: 9, weight: .medium))
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(.secondary.opacity(0.15)))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             Menu {
                 Section("快速倒计时关闭") {
@@ -434,6 +555,7 @@ struct AppRow: View {
             .help("立即优雅退出 \(displayName)")
 
             Button {
+                manager.cancelCountdown(forKey: app.toggleKey)
                 app.forceTerminate()
             } label: {
                 Image(systemName: "xmark.octagon")

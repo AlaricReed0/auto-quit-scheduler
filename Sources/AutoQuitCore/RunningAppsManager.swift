@@ -14,6 +14,9 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
     @AppStorage("forceQuit") public var forceQuit: Bool = false
     @AppStorage("skipBusyApps") public var skipBusyApps: Bool = true
     @AppStorage("warnBeforeQuit") public var warnBeforeQuit: Bool = true
+    @AppStorage("showMenuBarApps") public var showMenuBarApps: Bool = true {
+        didSet { refreshRunningApps(at: Date()) }
+    }
 
     @Published public var toggleStatus: [String: Bool] = [:] {
         didSet { saveToggleStatus() }
@@ -87,7 +90,9 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
                   let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             else { return }
             if !self.isBlockedApp(app) {
-                self.lastFrontmostApp = app
+                if app.activationPolicy == .regular {
+                    self.lastFrontmostApp = app
+                }
                 self.runningApps[app] = Date()
             }
         }
@@ -156,7 +161,60 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
     }
 
     public func willAutoQuit(_ app: NSRunningApplication) -> Bool {
-        toggleStatus[app.toggleKey] ?? toggleStatus[app.localizedName ?? ""] ?? true
+        if let explicit = toggleStatus[app.toggleKey] ?? toggleStatus[app.localizedName ?? ""] {
+            return explicit
+        }
+        // Third-party menu bar (.accessory) apps are excluded by default so background utilities are never auto-killed unexpectedly.
+        return app.activationPolicy != .accessory
+    }
+
+    public func isExcludedFromIdle(_ app: NSRunningApplication) -> Bool {
+        !willAutoQuit(app)
+    }
+
+    public func skipScheduleToday(id: UUID) {
+        guard let idx = schedules.firstIndex(where: { $0.id == id }) else { return }
+        schedules[idx].lastHandledDayKey = ScheduleEngine.dayKey(for: Date())
+        schedules[idx].snoozedUntil = nil
+        schedules[idx].warnedForDayKey = nil
+    }
+
+    public func sendTestNotification(completion: @escaping (String) -> Void) {
+        guard hasAppBundle else {
+            completion("当前未以 .app 方式运行，无法发送系统通知")
+            return
+        }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { [weak self] granted, error in
+            DispatchQueue.main.async {
+                self?.notificationAuthChecked = true
+                if let error {
+                    completion("授权失败：\(error.localizedDescription)")
+                    return
+                }
+                guard granted else {
+                    self?.notificationsDenied = true
+                    completion("通知权限未开启，请前往「系统设置 -> 通知 -> AutoQuit Scheduler」允许通知")
+                    return
+                }
+                self?.notificationsDenied = false
+                let content = UNMutableNotificationContent()
+                content.title = "AutoQuit Scheduler 测试通知"
+                content.body = "通知权限正常！实际关闭前 60 秒您将看到此提醒（支持推迟 10 分钟 / 取消本次）。"
+                content.sound = .default
+                content.categoryIdentifier = Self.warningCategory
+                let req = UNNotificationRequest(identifier: "TEST-\(UUID().uuidString)", content: content, trigger: nil)
+                center.add(req) { addErr in
+                    DispatchQueue.main.async {
+                        if let addErr {
+                            completion("发送失败：\(addErr.localizedDescription)")
+                        } else {
+                            completion("已发送测试通知，请查看右上角横幅")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     public func startCountdown(for app: NSRunningApplication, minutes: Int) {
@@ -259,10 +317,25 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
             "com.apple.notificationcenterui",
             "com.apple.Siri"
         ]
-        if app.activationPolicy == .regular,
-           app.bundleIdentifier != currentAppBundleIdentifier,
-           !excludedIdentifiers.contains(app.bundleIdentifier ?? "") {
+        guard app.bundleIdentifier != currentAppBundleIdentifier,
+              !excludedIdentifiers.contains(app.bundleIdentifier ?? "")
+        else { return true }
+
+        if app.activationPolicy == .regular {
             return false
+        }
+
+        if showMenuBarApps && app.activationPolicy == .accessory {
+            let bundleID = app.bundleIdentifier ?? ""
+            if bundleID.hasPrefix("com.apple.") {
+                return true
+            }
+            if let path = app.bundleURL?.path {
+                let userApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
+                if path.hasPrefix("/Applications/") || path.hasPrefix(userApps + "/") {
+                    return false
+                }
+            }
         }
         return true
     }
@@ -294,7 +367,9 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
 
         if let activeApp = workspace.frontmostApplication, !isBlockedApp(activeApp) {
             runningApps[activeApp] = now
-            lastFrontmostApp = activeApp
+            if activeApp.activationPolicy == .regular {
+                lastFrontmostApp = activeApp
+            }
         }
 
         addCurrentRunningApps()
