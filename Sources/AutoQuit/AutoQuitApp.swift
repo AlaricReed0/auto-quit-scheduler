@@ -1,0 +1,31 @@
+import AppKit
+import AutoQuitCore
+import SwiftUI
+
+let runningAppsManager = RunningAppsManager()
+
+@main
+struct AutoQuitApp: App {
+    init() {
+        runningAppsManager.registerNotifications()
+    }
+
+    var body: some Scene {
+        MenuBarExtra {
+            ContentView(manager: runningAppsManager)
+        } label: {
+            if let url = Bundle.module.url(forResource: "MenuBarIcon", withExtension: "svg"),
+               let nsImage = NSImage(contentsOf: url) {
+                let icon: NSImage = {
+                    $0.size = NSSize(width: 18, height: 18)
+                    $0.isTemplate = true
+                    return $0
+                }(nsImage)
+                Image(nsImage: icon)
+            } else {
+                Image(systemName: "timer")
+            }
+        }
+        .menuBarExtraStyle(.window)
+    }
+}

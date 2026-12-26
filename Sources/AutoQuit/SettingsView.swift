@@ -1,0 +1,142 @@
+import AppKit
+import AutoQuitCore
+import ServiceManagement
+import SwiftUI
+
+class SettingsWindowController: NSWindowController, NSWindowDelegate {
+    static var current: SettingsWindowController?
+
+    convenience init(rootView: SettingsView) {
+        let cap = (NSScreen.main?.frame.height ?? 800) * 2 / 3
+        let ideal = NSHostingController(
+            rootView: rootView.frame(width: 480).fixedSize(horizontal: false, vertical: true)
+        ).sizeThatFits(in: CGSize(width: 480, height: CGFloat.greatestFiniteMagnitude)).height
+        let hostingController = NSHostingController(rootView: rootView.frame(width: 480, height: min(ideal, cap)))
+        let window = NSWindow(contentViewController: hostingController)
+        window.title = "设置"
+        self.init(window: window)
+        window.delegate = self
+        SettingsWindowController.current = self
+    }
+
+    static func show() {
+        NSApp.setActivationPolicy(.regular)
+        let controller = current ?? SettingsWindowController(rootView: SettingsView())
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+
+    deinit {
+        SettingsWindowController.current = nil
+    }
+}
+
+struct SettingsView: View {
+    @AppStorage("hoursUntilClose") private var hoursUntilClose = AppDefaults.hoursUntilClose
+    @AppStorage("forceQuit") private var forceQuit = false
+    @AppStorage("skipBusyApps") private var skipBusyApps = true
+    @AppStorage("warnBeforeQuit") private var warnBeforeQuit = true
+
+    private var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
+    }
+
+    private var appBuildNumber: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            hero
+            Form {
+                Section("常规") {
+                    LaunchAtLoginToggle()
+                }
+
+                Section {
+                    Stepper("闲置超过 \(hoursUntilClose) 小时后自动退出",
+                            value: $hoursUntilClose, in: 1 ... 72)
+                } header: {
+                    Text("全局闲置阈值")
+                } footer: {
+                    Text("可在菜单栏列表中为单个应用单独覆盖闲置时长，或启动快速倒计时。")
+                }
+
+                Section {
+                    Toggle("忙碌时不退出（播放音视频、下载、防休眠中）", isOn: $skipBusyApps)
+                    Toggle("退出前 60 秒发送交互通知（支持推迟 10 分钟 / 取消）", isOn: $warnBeforeQuit)
+                } header: {
+                    Text("保护与提醒")
+                }
+
+                Section {
+                    Toggle("强制退出（不保存未存储文档）", isOn: $forceQuit)
+                } header: {
+                    Text("退出方式")
+                } footer: {
+                    Text(forceQuit
+                        ? "已开启强制退出：将直接结束进程并丢弃未保存内容，请谨慎使用。"
+                        : "默认优雅退出：等同于 Command + Q，若有未保存文档会由应用弹窗询问。")
+                }
+            }
+            .formStyle(.grouped)
+        }
+    }
+
+    private var hero: some View {
+        HStack(spacing: 14) {
+            if let url = Bundle.module.url(forResource: "AppLogo", withExtension: "png"),
+               let nsImage = NSImage(contentsOf: url) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 56, height: 56)
+            } else {
+                Image(systemName: "timer.circle.fill")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Color.accentColor)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("AutoQuit Scheduler")
+                    .font(.title2)
+                    .fontWeight(.semibold)
+                Text("版本 \(appVersion) (\(appBuildNumber))")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .padding(.horizontal, 20)
+        .padding(.top, 20)
+        .padding(.bottom, 6)
+    }
+}
+
+struct LaunchAtLoginToggle: View {
+    @State private var isEnabled = SMAppService.mainApp.status == .enabled
+
+    var body: some View {
+        Toggle("开机自动启动", isOn: Binding(
+            get: { isEnabled },
+            set: { newValue in
+                do {
+                    if newValue {
+                        try SMAppService.mainApp.register()
+                    } else {
+                        try SMAppService.mainApp.unregister()
+                    }
+                    isEnabled = newValue
+                } catch {
+                    isEnabled = SMAppService.mainApp.status == .enabled
+                }
+            }
+        ))
+    }
+}

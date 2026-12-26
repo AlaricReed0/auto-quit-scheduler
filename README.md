@@ -1,109 +1,46 @@
-<div align="center">
+# AutoQuit Scheduler
 
-<img src="icon/AutoQuit-1024.png" width="120" alt="AutoQuit icon — a white X on a blue rounded square">
+一个轻量、原生、零遥测的 macOS 菜单栏应用定时与智能关闭助手。基于开源项目 [rm335/AutoQuit](https://github.com/rm335/AutoQuit)（GPL-3.0）进行二次开发，采用 **Swift + SwiftUI + SwiftPM（无需安装 Xcode.app）** 构建。
 
-# AutoQuit
+## 核心功能
 
-**Automatically quit the apps you leave running.**
+* **快速倒计时关闭**：在菜单栏顶部一键锁定最近使用的前台应用（或下拉切换任意运行中应用），支持 `15 分钟`、`30 分钟`、`60 分钟` 或自定义分钟数倒计时关闭。
+* **定点时间关闭**：在「定时规则」标签页新建每天、工作日、周末或自定义星期的固定时间规则（如每天 `23:00`），自动关闭指定的一组应用，支持同一天自动去重。
+* **闲置自动退出**：继承 AutoQuit 原生能力，实时监控各运行中应用的闲置时间，支持全局阈值（默认 8 小时）、逐应用覆盖（1～48 小时）以及单应用排除开关。
+* **关前 60 秒交互通知续命**：在触发关闭前 60 秒发送 macOS 系统通知，支持 **「推迟 10 分钟」**、**「取消本次」**、**「立即关闭」** 三个快捷操作。
+* **优雅退出与忙碌保护**：
+  * 默认调用 `NSRunningApplication.terminate()`（等同 `Command + Q`），有未保存文档时会由原应用弹窗询问，避免误丢数据。
+  * 通过 IOKit `IOPMCopyAssertionsByProcess` 检测正在播放音视频、下载或防休眠的应用，忙碌时自动跳过。
+  * 默认保护 Finder、Dock、Spotlight、Siri 及自身进程。
+* **开机自启**：通过 macOS 原生 `SMAppService.mainApp` 一键开启/关闭登录时启动。
 
-A small macOS menu bar app for people who end the day with Xcode, Photoshop, and a dozen other apps still open, it closes the ones you've stopped using, on its own.
+## 环境要求
 
-![macOS 13.0+](https://img.shields.io/badge/macOS-13.0+-34C759?style=flat-square&logo=apple&logoColor=white) ![Swift 5.0](https://img.shields.io/badge/Swift-5.0-34C759?style=flat-square&logo=swift&logoColor=white) ![No dependencies](https://img.shields.io/badge/dependencies-none-34C759?style=flat-square) [![License: GPL-3.0](https://img.shields.io/badge/license-GPLv3-34C759?style=flat-square)](LICENSE)
+* macOS 13.0 (Ventura) 及以上（已于 macOS 15.6.1 Apple Silicon 实测通过）
+* 仅需系统自带 Command Line Tools（Swift 6.x），**无需安装完整版 Xcode.app**
 
-<br>
-
-<img src="screenshots/demo.gif" width="340" alt="AutoQuit's menu bar popover — one row per running app with an on/off switch and a live countdown to auto-quit. One app is switched off and dims to ‘Excluded’, another's countdown ticks down to under a minute, then resets.">
-
-</div>
-
-You shut the lid at night and open it the next morning to find yesterday's heavy apps still running, still burning memory and battery for nothing. AutoQuit sits in the menu bar, counts each app down, and closes the idle ones for you — while leaving your background helpers and system apps alone.
-
-## Features
-
-- **Quits idle apps automatically** after a configurable timeout (8 hours by default).
-- **Per-app control** — exclude an app entirely, or give it its own limit (1–48 hours).
-- **Live countdown** for every app, with a one-click timer reset.
-- **Close on demand** — quit every app you're tracking right now (gracefully, or forced without saving) instead of waiting out the countdown.
-- **A heads-up before anything closes** — a notification with *Keep* and *Quit now*, and a 60-second grace period.
-- **Leaves busy apps alone** — anything playing media, downloading, or keeping the Mac awake is skipped.
-- **Launch at login**, menu-bar only (no Dock icon, no extra windows).
-- **No dependencies, no network, no telemetry** — your settings stay on your Mac.
-
-## Requirements
-
-macOS 13.0 (Ventura) or later. Building from source also needs Xcode.
-
-## Install
-
-**Homebrew** (recommended):
+## 构建、测试与安装
 
 ```bash
-brew install --cask rm335/tap/autoquit
+# 1. 运行核心逻辑单元测试（32 项测试）
+CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/swift-module-cache \
+  swift run --disable-sandbox AutoQuitTestRunner
+
+# 2. 编译打包并安装到 /Applications/AutoQuit Scheduler.app
+./scripts/package_app.sh --install
+
+# 3. 启动应用
+open -a "/Applications/AutoQuit Scheduler.app"
 ```
 
-_On Homebrew's strict tap-trust mode? Run `brew trust --tap rm335/tap` first._
+## 文档索引
 
-**Direct download:** grab the `.zip` from the [latest release](https://github.com/rm335/AutoQuit/releases/latest), unzip it, and move `AutoQuit.app` into `/Applications`.
+* 需求文档：[docs/PRD.md](docs/PRD.md)
+* 技术方案：[docs/TECH_SPEC.md](docs/TECH_SPEC.md)
+* 测试方案与用例：[docs/TEST_PLAN.md](docs/TEST_PLAN.md)
+* 项目状态：[STATUS.md](STATUS.md)
+* 变更日志：[CHANGELOG.md](CHANGELOG.md)
 
-> [!IMPORTANT]
-> AutoQuit isn't signed or notarized yet, so macOS Gatekeeper blocks it on first launch — this applies to both the Homebrew and direct-download installs. To open it the first time, either clear the quarantine flag:
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/AutoQuit.app
-> ```
-> or right-click `AutoQuit.app` in Finder and choose **Open**. You only need to do this once.
+## 开源协议与致谢
 
-## Build from source
-
-Clone the repository, then either open it in Xcode or build from the command line.
-
-**In Xcode** — open `AutoQuit.xcodeproj`, select the `AutoQuit` scheme, and press Run. `DEVELOPMENT_TEAM` is left blank on purpose, so Xcode signs with your own account automatically — there's no team to set up.
-
-**From the command line:**
-
-```bash
-xcodebuild -project AutoQuit.xcodeproj -scheme AutoQuit -configuration Debug \
-  build CODE_SIGNING_ALLOWED=NO
-```
-
-`CODE_SIGNING_ALLOWED=NO` lets you build without a signing identity; drop it once you've configured your own team.
-
-## Usage
-
-AutoQuit lives in the menu bar. Click its icon to open the popover.
-
-**Let it run.** Every app you open appears with a live countdown until it's quit — eight hours after you last used it, by default. The countdown turns orange under an hour and red under five minutes, so nothing disappears as a surprise.
-
-**Keep an app running.** Flip an app's switch off and AutoQuit leaves it alone; its row reads *Excluded*.
-
-> [!TIP]
-> Want a different limit instead of off entirely? Click an app's countdown pill and pick one (1–48 hours) just for that app. The reset arrow restarts its timer on the spot.
-
-**Close them now.** Don't want to wait for the countdown? **Close all selected** quits every app that's switched on, and **Force close all selected** does the same without stopping to save. Apps you've switched off are left alone, and both buttons dim when nothing is switched on.
-
-**Change the defaults.** Open **Settings** from the popover to set the global idle timeout, turn on launch at login, and choose how idle apps are handled.
-
-<p align="center">
-<img src="screenshots/settings.png" width="380" alt="AutoQuit's Settings window: launch at login, a stepper for the idle timeout (8 hours), and toggles for 'Don't quit busy apps', 'Warn before quitting', 'Show a quit button on each app', and 'Force quit without saving'">
-</p>
-
-## What it doesn't do
-
-- **It only manages regular apps.** Menu bar utilities, background helpers, and Apple's system apps (Finder, Dock, Spotlight, Siri…) are never touched.
-- **"Idle" means "not the app you're using."** AutoQuit tracks when each app was last in front. An app working silently in the background can look idle — unless it's playing media, downloading, or keeping the Mac awake, which AutoQuit detects and skips.
-- **Per-app limits come from a fixed list** (1, 2, 4, 8, 12, 24, 48 hours), not a free-form value.
-- **Nothing leaves your Mac.** Settings are stored locally; there's no account, sync, network access, or telemetry.
-
-## How it works
-
-Almost all of the code lives in `ContentView.swift`. A single `RunningAppsManager` remembers when each app last lost focus, checks the list about once a second (more often only while the popover is open, to save battery), and quits anything past its limit. The interface is built with String Catalogs and includes a Dutch translation. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the full picture.
-
-The quit decision and the countdown formatting are unit-tested:
-
-```bash
-xcodebuild test -project AutoQuit.xcodeproj -scheme AutoQuit \
-  -destination 'platform=macOS' -only-testing:AutoQuitTests CODE_SIGNING_ALLOWED=NO
-```
-
----
-
-<sub>AutoQuit is free software under the [GNU General Public License v3.0](LICENSE). Copyright © 2023–2026 Rob Mulder.</sub>
+本项目基于 [rm335/AutoQuit](https://github.com/rm335/AutoQuit) 二次开发，遵循原项目 **GNU General Public License v3.0 (GPL-3.0)** 协议。详见 [LICENSE](LICENSE)。
