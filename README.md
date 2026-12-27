@@ -19,10 +19,12 @@
 * macOS 13.0 (Ventura) 及以上（已于 macOS 15.6.1 Apple Silicon 实测通过）
 * 仅需系统自带 Command Line Tools（Swift 6.x），**无需安装完整版 Xcode.app**
 
-## 构建、测试与安装
+## 工程目录与构建安装
+
+稳定态工程位于 `04_Tools/auto_quit_scheduler_应用定时关闭助手`：
 
 ```bash
-# 1. 运行核心逻辑单元测试（32 项测试）
+# 1. 运行核心逻辑单元测试（34 项测试）
 CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/swift-module-cache \
   swift run --disable-sandbox AutoQuitTestRunner
 

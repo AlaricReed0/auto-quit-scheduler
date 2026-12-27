@@ -36,7 +36,18 @@ private struct MenuBarLabelView: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: manager.menuBarCountdownText == nil ? "timer" : "timer.circle.fill")
+            if let url = Bundle.module.url(forResource: "MenuBarIcon", withExtension: "svg"),
+               let nsImage = NSImage(contentsOf: url) {
+                let icon: NSImage = {
+                    $0.size = NSSize(width: 18, height: 18)
+                    $0.isTemplate = true
+                    return $0
+                }(nsImage)
+                Image(nsImage: icon)
+            } else {
+                Image(systemName: "square.stack")
+            }
+
             if let text = manager.menuBarCountdownText {
                 Text(text)
                     .font(.caption2)
