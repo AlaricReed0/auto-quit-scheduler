@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.1] - 2026-12-27
+
+### Added
+* **重启保留闲置计时**：持久化记录各应用的最后活跃时间戳（`com.AutoQuit.lastActiveDates`），结合进程启动时间（`launchDate`）校验，确保重启 AutoQuit Scheduler 后仍在运行的应用继续累计原有闲置时长，而离线期间重启过的应用则安全重算。
+* **右键永久隐藏与设置页恢复**：主列表行支持右键「从列表中隐藏」（防左键误触），并在「设置 -> 已隐藏应用」提供恢复显示入口；同步从定时规则可选列表与快速倒计时下拉框过滤。
+
+### Fixed
+* **屏蔽嵌套子进程与底层系统组件**：新增 `AppFilter` 过滤 `.app` 包内部嵌套 Helper（如 `WeChatAppEx Helper`、`Google Chrome Helper`、`Antigravity Helper`、`WPS Launch Helper`）、`/System/Library/` 组件及非顶层目录 `.accessory` 进程，并对快速倒计时下拉框按 `toggleKey` 去重。
+
 ## [1.2.0] - 2026-12-27
 
 ### Changed

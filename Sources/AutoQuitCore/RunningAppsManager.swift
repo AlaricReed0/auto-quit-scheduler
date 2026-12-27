@@ -31,15 +31,24 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
     @Published public var schedules: [ScheduleRule] = [] {
         didSet { saveSchedules() }
     }
+    @Published public var hiddenApps: [String: String] = [:] {
+        didSet { saveHiddenApps() }
+    }
 
     @AppStorage("com.AutoQuit.toggleStatus") private var toggleStatusData: Data = Data()
     @AppStorage("com.AutoQuit.perAppHours") private var perAppHoursData: Data = Data()
     @AppStorage("com.AutoQuit.countdowns") private var countdownsData: Data = Data()
     @AppStorage("com.AutoQuit.schedules") private var schedulesData: Data = Data()
+    @AppStorage("com.AutoQuit.hiddenApps") private var hiddenAppsData: Data = Data()
+    @AppStorage("com.AutoQuit.lastActiveDates") private var lastActiveDatesData: Data = Data()
+
+    private var persistedLastActive: [String: Date] = [:]
+    private var lastActiveDirty = false
 
     private var timer: Timer?
     private var deactivateToken: NSObjectProtocol?
     private var activateToken: NSObjectProtocol?
+    private var terminateToken: NSObjectProtocol?
     private var lastChecked = Date.distantPast
 
     private var warnedIdleAt: [pid_t: Date] = [:]
@@ -78,7 +87,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
                   let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
             else { return }
             if !self.isBlockedApp(app) {
-                self.runningApps[app] = Date()
+                self.recordActive(app, at: Date())
             }
         }
 
@@ -94,8 +103,16 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
                 if app.activationPolicy == .regular {
                     self.lastFrontmostApp = app
                 }
-                self.runningApps[app] = Date()
+                self.recordActive(app, at: Date())
             }
+        }
+
+        terminateToken = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.saveLastActiveDatesIfNeeded()
         }
 
         timer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -116,6 +133,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
         let center = NSWorkspace.shared.notificationCenter
         if let deactivateToken { center.removeObserver(deactivateToken) }
         if let activateToken { center.removeObserver(activateToken) }
+        if let terminateToken { NotificationCenter.default.removeObserver(terminateToken) }
     }
 
     // MARK: - Persistence
@@ -137,6 +155,14 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
            let decoded = try? JSONDecoder().decode([ScheduleRule].self, from: schedulesData) {
             schedules = decoded
         }
+        if !hiddenAppsData.isEmpty,
+           let decoded = try? JSONDecoder().decode([String: String].self, from: hiddenAppsData) {
+            hiddenApps = decoded
+        }
+        if !lastActiveDatesData.isEmpty,
+           let decoded = try? JSONDecoder().decode([String: Date].self, from: lastActiveDatesData) {
+            persistedLastActive = decoded
+        }
     }
 
     private func saveToggleStatus() {
@@ -153,6 +179,51 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
 
     private func saveSchedules() {
         if let data = try? JSONEncoder().encode(schedules) { schedulesData = data }
+    }
+
+    private func saveHiddenApps() {
+        if let data = try? JSONEncoder().encode(hiddenApps) { hiddenAppsData = data }
+    }
+
+    private func recordActive(_ app: NSRunningApplication, at date: Date) {
+        runningApps[app] = date
+        let key = app.toggleKey
+        if !key.isEmpty {
+            persistedLastActive[key] = date
+            lastActiveDirty = true
+        }
+    }
+
+    private func saveLastActiveDatesIfNeeded() {
+        guard lastActiveDirty else { return }
+        if let data = try? JSONEncoder().encode(persistedLastActive) {
+            lastActiveDatesData = data
+            lastActiveDirty = false
+        }
+    }
+
+    public func resetIdleTimer(for app: NSRunningApplication) {
+        recordActive(app, at: Date())
+        warnedIdleAt[app.processIdentifier] = nil
+        saveLastActiveDatesIfNeeded()
+    }
+
+    public func hideApp(_ app: NSRunningApplication) {
+        let key = app.toggleKey
+        guard !key.isEmpty else { return }
+        hiddenApps[key] = app.localizedName ?? key
+        countdowns.removeValue(forKey: key)
+        runningApps[app] = nil
+        warnedIdleAt[app.processIdentifier] = nil
+        persistedLastActive.removeValue(forKey: key)
+        lastActiveDirty = true
+        saveLastActiveDatesIfNeeded()
+        refreshRunningApps(at: Date())
+    }
+
+    public func unhideApp(key: String) {
+        hiddenApps.removeValue(forKey: key)
+        refreshRunningApps(at: Date())
     }
 
     // MARK: - Public Controls
@@ -282,6 +353,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
                       let bundleID = bundle.bundleIdentifier
                 else { continue }
                 if bundleID == Bundle.main.bundleIdentifier { continue }
+                if hiddenApps[bundleID] != nil { continue }
                 let name = (bundle.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String)
                     ?? (bundle.object(forInfoDictionaryKey: "CFBundleName") as? String)
                     ?? url.deletingPathExtension().lastPathComponent
@@ -304,6 +376,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
         evaluateCountdowns(at: now)
         evaluateSchedules(at: now)
         evaluateIdleApps(at: now)
+        saveLastActiveDatesIfNeeded()
 
         if let nearest = countdowns.values.min(by: { $0.targetDate < $1.targetDate }) {
             let rem = max(0, Int(nearest.targetDate.timeIntervalSince(now)))
@@ -314,44 +387,30 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
     }
 
     private func isBlockedApp(_ app: NSRunningApplication) -> Bool {
-        let currentAppBundleIdentifier = Bundle.main.bundleIdentifier
-        let excludedIdentifiers: Set<String> = [
-            "com.apple.loginwindow",
-            "com.apple.systemuiserver",
-            "com.apple.dock",
-            "com.apple.finder",
-            "com.apple.coreautha",
-            "com.apple.Spotlight",
-            "com.apple.notificationcenterui",
-            "com.apple.Siri"
-        ]
-        guard app.bundleIdentifier != currentAppBundleIdentifier,
-              !excludedIdentifiers.contains(app.bundleIdentifier ?? "")
-        else { return true }
-
-        if app.activationPolicy == .regular {
-            return false
-        }
-
-        if showMenuBarApps && app.activationPolicy == .accessory {
-            let bundleID = app.bundleIdentifier ?? ""
-            if bundleID.hasPrefix("com.apple.") {
-                return true
-            }
-            if let path = app.bundleURL?.path {
-                let userApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
-                if path.hasPrefix("/Applications/") || path.hasPrefix(userApps + "/") {
-                    return false
-                }
-            }
-        }
-        return true
+        AppFilter.isBlocked(
+            bundleIdentifier: app.bundleIdentifier,
+            bundlePath: app.bundleURL?.path,
+            activationPolicy: app.activationPolicy,
+            currentAppBundleIdentifier: Bundle.main.bundleIdentifier,
+            showMenuBarApps: showMenuBarApps,
+            hiddenBundleIDs: Set(hiddenApps.keys)
+        )
     }
 
     private func addCurrentRunningApps() {
         let now = Date()
         for app in NSWorkspace.shared.runningApplications where !isBlockedApp(app) && runningApps[app] == nil {
-            runningApps[app] = now
+            let key = app.toggleKey
+            let resolved = QuitDecision.initialLastActive(
+                savedDate: key.isEmpty ? nil : persistedLastActive[key],
+                launchDate: app.launchDate,
+                now: now
+            )
+            runningApps[app] = resolved
+            if !key.isEmpty, persistedLastActive[key] != resolved {
+                persistedLastActive[key] = resolved
+                lastActiveDirty = true
+            }
         }
     }
 
@@ -363,10 +422,14 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
         let runningPIDs = Set(running.map(\.processIdentifier))
         warnedIdleAt = warnedIdleAt.filter { runningPIDs.contains($0.key) }
 
-        // Prune countdowns for apps that are no longer running.
+        // Prune countdowns and stale persisted idle timestamps for apps that are no longer running.
         let runningKeys = Set(running.map(\.toggleKey))
         for key in Array(countdowns.keys) where !runningKeys.contains(key) {
             countdowns.removeValue(forKey: key)
+        }
+        for key in Array(persistedLastActive.keys) where !runningKeys.contains(key) {
+            persistedLastActive.removeValue(forKey: key)
+            lastActiveDirty = true
         }
 
         for app in runningApps.keys.filter({ isBlockedApp($0) }) {
@@ -374,7 +437,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
         }
 
         if let activeApp = workspace.frontmostApplication, !isBlockedApp(activeApp) {
-            runningApps[activeApp] = now
+            recordActive(activeApp, at: now)
             if activeApp.activationPolicy == .regular {
                 lastFrontmostApp = activeApp
             }
@@ -669,7 +732,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
                         // Reset idle clock and push back by 10m relative to threshold
                         let threshold = TimeInterval(self.effectiveHours(for: app) * 3600)
                         let newStart = Date().addingTimeInterval(-max(0, threshold - AppDefaults.snoozeSeconds))
-                        self.runningApps[app] = newStart
+                        self.recordActive(app, at: newStart)
                         self.warnedIdleAt[app.processIdentifier] = nil
                     }
                 }
@@ -686,7 +749,7 @@ public final class RunningAppsManager: NSObject, ObservableObject, UNUserNotific
                     }
                 case .idle:
                     if let app {
-                        self.runningApps[app] = Date()
+                        self.recordActive(app, at: Date())
                         self.warnedIdleAt[app.processIdentifier] = nil
                     }
                 }

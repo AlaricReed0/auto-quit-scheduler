@@ -35,6 +35,8 @@ struct AutoQuitTestRunner {
         testScheduleWeekdays()
         testScheduleSnooze()
         testSkipScheduleToday()
+        testAppFilter()
+        testInitialLastActivePersistence()
 
         print("AutoQuitTestRunner: \(passed) passed, \(failed) failed")
         if failed > 0 {
@@ -274,5 +276,77 @@ struct AutoQuitTestRunner {
         checkEqual(skipped.lastHandledDayKey, ScheduleEngine.dayKey(for: Date()), "skipScheduleToday marks today handled")
         checkEqual(ScheduleEngine.evaluate(rule: skipped, at: Date(), warnBeforeQuit: true), .none, "skipped rule does not fire today")
         manager.schedules = []
+    }
+
+    static func testAppFilter() {
+        let userApps = "/Users/test/Applications"
+
+        check(AppFilter.isNestedAppBundle(path: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app"),
+              "Chrome Helper should be detected as nested")
+        check(AppFilter.isNestedAppBundle(path: "/Applications/WeChat.app/Contents/MacOS/WeChatAppEx.app/Contents/Frameworks/WeChatAppEx Helper.app"),
+              "WeChatAppEx Helper should be detected as nested")
+        check(!AppFilter.isNestedAppBundle(path: "/Applications/WeChat.app"),
+              "Top-level WeChat.app is not nested")
+
+        // Nested accessory helper under /Applications must be blocked
+        check(AppFilter.isBlocked(
+            bundleIdentifier: "com.tencent.WeChatAppEx.Helper",
+            bundlePath: "/Applications/WeChat.app/Contents/MacOS/WeChatAppEx Helper.app",
+            activationPolicy: .accessory,
+            currentAppBundleIdentifier: "com.local.AutoQuitScheduler",
+            showMenuBarApps: true,
+            hiddenBundleIDs: [],
+            userApplicationsPath: userApps
+        ), "Nested helper under /Applications must be blocked")
+
+        // Top-level third-party menu bar app should be allowed when showMenuBarApps = true
+        check(!AppFilter.isBlocked(
+            bundleIdentifier: "com.runningwithcrayons.Alfred",
+            bundlePath: "/Applications/Alfred 5.app",
+            activationPolicy: .accessory,
+            currentAppBundleIdentifier: "com.local.AutoQuitScheduler",
+            showMenuBarApps: true,
+            hiddenBundleIDs: [],
+            userApplicationsPath: userApps
+        ), "Top-level Alfred should be allowed when showMenuBarApps is true")
+
+        // Hidden by user must be blocked even if regular app
+        check(AppFilter.isBlocked(
+            bundleIdentifier: "com.runningwithcrayons.Alfred",
+            bundlePath: "/Applications/Alfred 5.app",
+            activationPolicy: .regular,
+            currentAppBundleIdentifier: "com.local.AutoQuitScheduler",
+            showMenuBarApps: true,
+            hiddenBundleIDs: ["com.runningwithcrayons.Alfred"],
+            userApplicationsPath: userApps
+        ), "User-hidden app must be blocked")
+
+        // /System/Library/ component must be blocked regardless of activationPolicy
+        check(AppFilter.isBlocked(
+            bundleIdentifier: "com.apple.CalendarNotification",
+            bundlePath: "/System/Library/PrivateFrameworks/CalendarNotification.framework/Versions/A/XPCServices/CalNCService.app",
+            activationPolicy: .accessory,
+            currentAppBundleIdentifier: "com.local.AutoQuitScheduler",
+            showMenuBarApps: true,
+            hiddenBundleIDs: [],
+            userApplicationsPath: userApps
+        ), "System/Library component must be blocked")
+    }
+
+    static func testInitialLastActivePersistence() {
+        let now = Date(timeIntervalSince1970: 1_700_010_000)
+        let launch = now.addingTimeInterval(-7200) // launched 2h ago
+        let savedSameRun = now.addingTimeInterval(-1800) // active 30m ago (after launch)
+        let savedOldRun = now.addingTimeInterval(-10800) // active 3h ago (before launch)
+        let futureSaved = now.addingTimeInterval(300)
+
+        checkEqual(QuitDecision.initialLastActive(savedDate: savedSameRun, launchDate: launch, now: now),
+                   savedSameRun, "preserves savedDate from same running instance")
+        checkEqual(QuitDecision.initialLastActive(savedDate: savedOldRun, launchDate: launch, now: now),
+                   now, "resets to now when app relaunched after savedDate")
+        checkEqual(QuitDecision.initialLastActive(savedDate: nil, launchDate: launch, now: now),
+                   now, "uses now when no savedDate")
+        checkEqual(QuitDecision.initialLastActive(savedDate: futureSaved, launchDate: launch, now: now),
+                   now, "guards against future savedDate")
     }
 }

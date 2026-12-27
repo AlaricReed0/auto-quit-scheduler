@@ -151,6 +151,16 @@ public enum QuitDecision {
     public static func effectiveHours(perApp: [String: Int], key: String, global: Int) -> Int {
         perApp[key] ?? global
     }
+
+    /// Resolves the initial `lastActive` timestamp when tracking a running app after app launch/re-attach.
+    /// Preserves `savedDate` only if it belongs to the current process instance (`savedDate >= launchDate - 2s`).
+    public static func initialLastActive(savedDate: Date?, launchDate: Date?, now: Date) -> Date {
+        guard let savedDate, savedDate <= now else { return now }
+        if let launchDate, savedDate < launchDate.addingTimeInterval(-2) {
+            return now
+        }
+        return savedDate
+    }
 }
 
 public enum IdleTime {
@@ -173,5 +183,72 @@ public enum IdleTime {
 
     public static func verbose(_ seconds: Int, locale: Locale = .autoupdatingCurrent) -> String {
         format(seconds, width: .wide, locale: locale)
+    }
+}
+
+public enum AppFilter {
+    public static let systemExcludedBundleIDs: Set<String> = [
+        "com.apple.loginwindow",
+        "com.apple.systemuiserver",
+        "com.apple.dock",
+        "com.apple.finder",
+        "com.apple.coreautha",
+        "com.apple.Spotlight",
+        "com.apple.notificationcenterui",
+        "com.apple.Siri"
+    ]
+
+    /// Returns true if the bundle path is nested inside another `.app` bundle (e.g. `.../Foo.app/Contents/.../Helper.app`).
+    public static func isNestedAppBundle(path: String) -> Bool {
+        let components = URL(fileURLWithPath: path).pathComponents
+        guard components.count > 1 else { return false }
+        return components.dropLast().contains { $0.hasSuffix(".app") }
+    }
+
+    /// Returns true if the app is a top-level `.app` under `/Applications` or `~/Applications`.
+    public static func isTopLevelUserApp(path: String, userApplicationsPath: String) -> Bool {
+        let parent = URL(fileURLWithPath: path).deletingLastPathComponent().path
+        return parent == "/Applications" || parent == userApplicationsPath
+    }
+
+    public static func isBlocked(
+        bundleIdentifier: String?,
+        bundlePath: String?,
+        activationPolicy: NSApplication.ActivationPolicy,
+        currentAppBundleIdentifier: String?,
+        showMenuBarApps: Bool,
+        hiddenBundleIDs: Set<String>,
+        userApplicationsPath: String = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications").path
+    ) -> Bool {
+        let bundleID = bundleIdentifier ?? ""
+        if let currentAppBundleIdentifier, bundleID == currentAppBundleIdentifier {
+            return true
+        }
+        if systemExcludedBundleIDs.contains(bundleID) {
+            return true
+        }
+        if !bundleID.isEmpty && hiddenBundleIDs.contains(bundleID) {
+            return true
+        }
+        if let path = bundlePath {
+            if path.hasPrefix("/System/Library/") {
+                return true
+            }
+            if isNestedAppBundle(path: path) {
+                return true
+            }
+        }
+        if activationPolicy == .regular {
+            return false
+        }
+        if showMenuBarApps && activationPolicy == .accessory {
+            if bundleID.hasPrefix("com.apple.") {
+                return true
+            }
+            if let path = bundlePath, isTopLevelUserApp(path: path, userApplicationsPath: userApplicationsPath) {
+                return false
+            }
+        }
+        return true
     }
 }

@@ -103,6 +103,38 @@ struct SettingsView: View {
                         : "默认优雅退出：等同于 Command + Q，若有未保存文档会由应用弹窗询问。")
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+
+                Section {
+                    if manager.hiddenApps.isEmpty {
+                        Text("暂无已隐藏应用。可在主列表右键点击某应用并选择“从列表中隐藏”。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(manager.hiddenApps.sorted { $0.value.localizedCaseInsensitiveCompare($1.value) == .orderedAscending }, id: \.key) { key, name in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(name)
+                                    if name != key {
+                                        Text(key)
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                Button("恢复显示") {
+                                    manager.unhideApp(key: key)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("已隐藏应用")
+                } footer: {
+                    Text("隐藏后该应用不会出现在运行中列表、快速倒计时或定时规则可选列表中。")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .formStyle(.grouped)
         }

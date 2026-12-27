@@ -50,7 +50,12 @@ struct ContentView: View {
     }
 
     private var pickerApps: [NSRunningApplication] {
-        monitoredApps(at: Date()) + excludedApps
+        var seenKeys = Set<String>()
+        return (monitoredApps(at: Date()) + excludedApps).filter { app in
+            let key = app.toggleKey
+            guard !key.isEmpty else { return false }
+            return seenKeys.insert(key).inserted
+        }
     }
 
     private var quickTargetApp: NSRunningApplication? {
@@ -536,7 +541,7 @@ struct AppRow: View {
                 if activeCountdown != nil {
                     manager.cancelCountdown(forKey: app.toggleKey)
                 } else {
-                    manager.runningApps[app] = Date()
+                    manager.resetIdleTimer(for: app)
                 }
             } label: {
                 Image(systemName: activeCountdown != nil ? "xmark.circle.fill" : "arrow.uturn.backward")
@@ -576,6 +581,13 @@ struct AppRow: View {
         .onHover { hovering in
             guard !reduceMotion else { isHovering = hovering; return }
             withAnimation(.easeOut(duration: 0.12)) { isHovering = hovering }
+        }
+        .contextMenu {
+            Button {
+                manager.hideApp(app)
+            } label: {
+                Label("从列表中隐藏", systemImage: "eye.slash")
+            }
         }
     }
 }

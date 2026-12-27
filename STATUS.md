@@ -1,12 +1,12 @@
 # 项目状态（STATUS）
 
-* **当前版本**：`v1.2.0`
+* **当前版本**：`v1.2.1`
 * **最后更新**：2026-12-27
 * **运行环境**：macOS 15.6.1 (Sequoia, arm64) / Swift 6.2.1 (Command Line Tools)
 * **稳定工程路径**：`04_Tools/auto_quit_scheduler_应用定时关闭助手`
 * **安装位置**：`/Applications/AutoQuit Scheduler.app`
 * **GitHub 仓库**：https://github.com/AlaricReed0/auto-quit-scheduler
-* **当前阶段**：`TEST_PASS`（v1.2.0 全量单元测试 + `Calculator.app` E2E + M5/V4 新图标实机验证通过），待用户验收
+* **当前阶段**：`TEST_PASS`（v1.2.1 单元测试 45/45 通过，已打包安装至 `/Applications/AutoQuit Scheduler.app`），待用户验收
 
 ## 功能与视觉完成度
 
@@ -17,4 +17,10 @@
 * [x] P1-1 关前 60 秒交互通知（推迟 10 分钟 / 取消本次 / 立即关闭 + 设置页测试通知）
 * [x] P1-3 统一双标签面板 + 方案 1A 剩余时间升序置顶与底部折叠排除区
 * [x] 方案 2A 第三方菜单栏应用（`.accessory`）安全纳入（默认已排除，需手动开启或设倒计时）
+* [x] 过滤优化与用户隐藏列表：嵌套 Helper/系统组件屏蔽、右键隐藏、设置页恢复、重启保留闲置计时
 * [x] 视觉定制：M5 层叠窗口 + × 菜单栏图标 & V4 多应用退场（层叠玻璃）应用图标
+
+## 下一步规划（已记录，暂不执行）
+
+* [ ] 接入轻量级「检查更新」（零第三方依赖，请求 GitHub Releases API 对比版本并跳转下载）
+* [ ] 保持仅支持 Apple Silicon（`arm64`），暂不适配 Intel（`x86_64`）及付费公证分发
