@@ -36,7 +36,8 @@ private struct MenuBarLabelView: View {
 
     var body: some View {
         HStack(spacing: 3) {
-            if let url = Bundle.module.url(forResource: "MenuBarIcon", withExtension: "svg"),
+            if let url = Bundle.main.url(forResource: "MenuBarIcon", withExtension: "svg")
+                ?? Bundle.module.url(forResource: "MenuBarIcon", withExtension: "svg"),
                let nsImage = NSImage(contentsOf: url) {
                 let icon: NSImage = {
                     $0.size = NSSize(width: 18, height: 18)

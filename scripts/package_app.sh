@@ -4,9 +4,21 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="AutoQuit Scheduler"
 BUNDLE_ID="com.local.AutoQuitScheduler"
+VERSION="1.2.2"
+BUILD_NUM="4"
 BUILD_DIR="$ROOT_DIR/.build/arm64-apple-macosx/release"
 DIST_DIR="$ROOT_DIR/dist"
 APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
+DMG_PATH="$DIST_DIR/AutoQuit-Scheduler-v${VERSION}-arm64.dmg"
+
+DO_INSTALL=false
+DO_DMG=false
+for arg in "$@"; do
+    case "$arg" in
+        --install) DO_INSTALL=true ;;
+        --dmg) DO_DMG=true ;;
+    esac
+done
 
 mkdir -p /tmp/clang-module-cache /tmp/swift-module-cache
 export TMPDIR=/tmp
@@ -22,12 +34,16 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$BUILD_DIR/AutoQuit" "$APP_BUNDLE/Contents/MacOS/AutoQuit"
 chmod +x "$APP_BUNDLE/Contents/MacOS/AutoQuit"
 
-# Copy SwiftPM resource bundle to Contents/Resources (where Bundle.module looks for .app bundles)
+# Copy resources directly into Contents/Resources so Bundle.main always finds them
+# even after .build/ is cleaned or when distributed via .dmg to other Macs.
+cp "$ROOT_DIR/Sources/AutoQuit/Resources/MenuBarIcon.svg" "$APP_BUNDLE/Contents/Resources/MenuBarIcon.svg"
+cp "$ROOT_DIR/Sources/AutoQuit/Resources/AppLogo.png" "$APP_BUNDLE/Contents/Resources/AppLogo.png"
+
 if [ -d "$BUILD_DIR/AutoQuitScheduler_AutoQuit.bundle" ]; then
     cp -R "$BUILD_DIR/AutoQuitScheduler_AutoQuit.bundle" "$APP_BUNDLE/Contents/Resources/"
 fi
 
-# Generate AppIcon.icns from icon/AutoQuit-1024.png (pure Python ICNS container, no external temp dir needed)
+# Generate AppIcon.icns from icon/AutoQuit-1024.png
 ICON_SRC="$ROOT_DIR/icon/AutoQuit-1024.png"
 if [ -f "$ICON_SRC" ]; then
     python3 - "$ICON_SRC" "$APP_BUNDLE/Contents/Resources/AppIcon.icns" <<'PYEOF'
@@ -61,9 +77,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.2.1</string>
+    <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>4</string>
+    <string>$BUILD_NUM</string>
     <key>LSMinimumSystemVersion</key>
     <string>13.0</string>
     <key>LSUIElement</key>
@@ -79,10 +95,21 @@ EOF
 codesign --force --deep --sign - "$APP_BUNDLE"
 echo "Packaged: $APP_BUNDLE"
 
-if [ "${1:-}" = "--install" ]; then
+if [ "$DO_INSTALL" = true ]; then
     INSTALL_PATH="/Applications/$APP_NAME.app"
     rm -rf "$INSTALL_PATH"
     cp -R "$APP_BUNDLE" "$INSTALL_PATH"
     codesign --force --deep --sign - "$INSTALL_PATH"
     echo "Installed: $INSTALL_PATH"
+fi
+
+if [ "$DO_DMG" = true ]; then
+    DMG_STAGE="/tmp/autoquit_dmg_stage"
+    rm -rf "$DMG_STAGE" "$DMG_PATH"
+    mkdir -p "$DMG_STAGE"
+    cp -R "$APP_BUNDLE" "$DMG_STAGE/"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    hdiutil create -volname "$APP_NAME" -srcfolder "$DMG_STAGE" -ov -format UDZO "$DMG_PATH" >/dev/null
+    rm -rf "$DMG_STAGE"
+    echo "Created DMG: $DMG_PATH"
 fi

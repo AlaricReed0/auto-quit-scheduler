@@ -63,3 +63,4 @@ injected_container.swift
 
 # Local packaged app artifacts
 dist/
+releases/

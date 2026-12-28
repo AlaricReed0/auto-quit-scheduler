@@ -35,6 +35,7 @@ struct AutoQuitTestRunner {
         testScheduleWeekdays()
         testScheduleSnooze()
         testSkipScheduleToday()
+        testUpdateCheckerVersionComparison()
         testAppFilter()
         testInitialLastActivePersistence()
 
@@ -276,6 +277,13 @@ struct AutoQuitTestRunner {
         checkEqual(skipped.lastHandledDayKey, ScheduleEngine.dayKey(for: Date()), "skipScheduleToday marks today handled")
         checkEqual(ScheduleEngine.evaluate(rule: skipped, at: Date(), warnBeforeQuit: true), .none, "skipped rule does not fire today")
         manager.schedules = []
+    }
+
+    static func testUpdateCheckerVersionComparison() {
+        check(UpdateChecker.isVersion("v1.2.3", newerThan: "1.2.2"), "v1.2.3 > 1.2.2")
+        check(UpdateChecker.isVersion("1.3.0", newerThan: "1.2.9"), "1.3.0 > 1.2.9")
+        check(!UpdateChecker.isVersion("v1.2.2", newerThan: "1.2.2"), "equal version not newer")
+        check(!UpdateChecker.isVersion("1.2.1", newerThan: "1.2.2"), "older version not newer")
     }
 
     static func testAppFilter() {

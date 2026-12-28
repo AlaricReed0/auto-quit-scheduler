@@ -44,6 +44,9 @@ struct SettingsView: View {
     @AppStorage("warnBeforeQuit") private var warnBeforeQuit = true
     @AppStorage("showMenuBarApps") private var showMenuBarApps = true
     @State private var testNotificationStatus: String?
+    @State private var isCheckingUpdate = false
+    @State private var updateStatusText: String?
+    @State private var updateDownloadURL: URL?
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
@@ -142,7 +145,8 @@ struct SettingsView: View {
 
     private var hero: some View {
         HStack(spacing: 14) {
-            if let url = Bundle.module.url(forResource: "AppLogo", withExtension: "png"),
+            if let url = Bundle.main.url(forResource: "AppLogo", withExtension: "png")
+                ?? Bundle.module.url(forResource: "AppLogo", withExtension: "png"),
                let nsImage = NSImage(contentsOf: url) {
                 Image(nsImage: nsImage)
                     .resizable()
@@ -162,6 +166,44 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 4) {
+                Button(isCheckingUpdate ? "检查中..." : "检查更新") {
+                    isCheckingUpdate = true
+                    updateStatusText = nil
+                    updateDownloadURL = nil
+                    UpdateChecker.checkLatestRelease(currentVersion: appVersion) { result in
+                        isCheckingUpdate = false
+                        switch result {
+                        case .upToDate(let current):
+                            updateStatusText = "已是最新 (v\(current))"
+                        case .updateAvailable(_, let latest, let url):
+                            updateStatusText = "发现新版本 \(latest)"
+                            updateDownloadURL = url
+                        case .noReleasePublished(let current):
+                            updateStatusText = "当前 v\(current)（暂无新 Release）"
+                        case .failed(let msg):
+                            updateStatusText = msg
+                        }
+                    }
+                }
+                .disabled(isCheckingUpdate)
+                .controlSize(.small)
+
+                if let status = updateStatusText {
+                    HStack(spacing: 6) {
+                        Text(status)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        if let url = updateDownloadURL {
+                            Button("前往下载") {
+                                NSWorkspace.shared.open(url)
+                            }
+                            .font(.caption2)
+                            .buttonStyle(.link)
+                        }
+                    }
+                }
+            }
         }
         .padding(14)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

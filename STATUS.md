@@ -1,12 +1,12 @@
 # 项目状态（STATUS）
 
-* **当前版本**：`v1.2.1`
+* **当前版本**：`v1.2.2`
 * **最后更新**：2026-12-28
 * **运行环境**：macOS 15.6.1 (Sequoia, arm64) / Swift 6.2.1 (Command Line Tools)
 * **稳定工程路径**：`04_Tools/auto_quit_scheduler_应用定时关闭助手`
 * **安装位置**：`/Applications/AutoQuit Scheduler.app`
-* **GitHub 仓库**：https://github.com/AlaricReed0/auto-quit-scheduler（Tag: `v1.2.1`）
-* **当前阶段**：`VERIFIED / CLOSED_OUT`（v1.2.1 单元测试 45/45 通过，已打包安装至 `/Applications/AutoQuit Scheduler.app` 并完成 L3 收尾）
+* **GitHub 仓库**：https://github.com/AlaricReed0/auto-quit-scheduler（Tag: `v1.2.2`）
+* **当前阶段**：`BUILD_PASS`（v1.2.2 单元测试 49/49 通过，`.app` 已打包至 `dist/`；因终端沙箱限制，`.dmg` 挂载、`cp` 至 `/Applications` 及 `git push` 需用户在本地终端执行一条命令完成最终安装与验收）
 
 ## 功能与视觉完成度
 
