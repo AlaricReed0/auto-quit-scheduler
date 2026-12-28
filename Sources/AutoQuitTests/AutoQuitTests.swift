@@ -284,6 +284,16 @@ struct AutoQuitTestRunner {
         check(UpdateChecker.isVersion("1.3.0", newerThan: "1.2.9"), "1.3.0 > 1.2.9")
         check(!UpdateChecker.isVersion("v1.2.2", newerThan: "1.2.2"), "equal version not newer")
         check(!UpdateChecker.isVersion("1.2.1", newerThan: "1.2.2"), "older version not newer")
+        checkEqual(
+            UpdateChecker.extractTag(from: URL(string: "https://github.com/AlaricReed0/auto-quit-scheduler/releases/tag/v1.2.3")!),
+            "v1.2.3",
+            "extractTag parses redirected release tag"
+        )
+        checkEqual(
+            UpdateChecker.extractTag(from: URL(string: "https://github.com/AlaricReed0/auto-quit-scheduler/releases")!),
+            nil,
+            "extractTag returns nil when no release exists"
+        )
     }
 
     static func testAppFilter() {
