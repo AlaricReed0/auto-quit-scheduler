@@ -35,6 +35,17 @@ CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache SWIFTPM_MODULECACHE_OVERRIDE=/tm
 open -a "/Applications/AutoQuit Scheduler.app"
 ```
 
+## 运维与冷启动恢复
+
+* **启动应用**：`open -a "/Applications/AutoQuit Scheduler.app"`
+* **优雅退出**：`osascript -e 'tell application "AutoQuit Scheduler" to quit'`（或点击菜单栏图标底部的「退出 AutoQuit Scheduler」）
+* **数据持久化保护**：规则与排除开关保存在系统 `UserDefaults`（`com.local.AutoQuitScheduler` 域），清理工程 `.build/` 或 `dist/` 缓存不会丢失任何个人配置。
+* **一句话验活（Smoke Check）**：
+  ```bash
+  CLANG_MODULE_CACHE_PATH=/tmp/clang-module-cache SWIFTPM_MODULECACHE_OVERRIDE=/tmp/swift-module-cache \
+    swift run --disable-sandbox AutoQuitTestRunner
+  ```
+
 ## 文档索引
 
 * 需求文档：[docs/PRD.md](docs/PRD.md)
